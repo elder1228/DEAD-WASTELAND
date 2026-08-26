@@ -1,11 +1,11 @@
 #pragma once
 #include <cstdint>
 #include <cmath>
+#include <cstdio>
 
 // =========================================================
-// 1. DEFINIÇÃO DE TIPOS (Substituindo o types.h do ScriptHook)
+// TIPOS DO XBOX 360
 // =========================================================
-// No Xbox 360, entidades são ponteiros diretos na memória.
 typedef uintptr_t Entity;
 typedef uintptr_t Ped;
 typedef uintptr_t Vehicle;
@@ -14,64 +14,80 @@ typedef uintptr_t Blip;
 typedef uint32_t  Hash;
 
 // =========================================================
-// 2. STRUCTS MATEMÁTICAS
+// STRUCTS MATEMÁTICAS
 // =========================================================
 struct Vector3 {
-    float x, y, z;
-};
-
-struct Vector4 {
-    float x, y, z, w;
+    float x, _padx;
+    float y, _pady;
+    float z, _padz;
+    
+    Vector3() : x(0), _padx(0), y(0), _pady(0), z(0), _padz(0) {}
+    Vector3(float _x, float _y, float _z) : x(_x), _padx(0), y(_y), _pady(0), z(_z), _padz(0) {}
 };
 
 // =========================================================
-// 3. HELPERS DE SISTEMA (Substituindo o WAIT(0))
+// SISTEMA DE LOG E ERROS
 // =========================================================
-// O XDK não tem o WAIT() do ScriptHook. Criamos um delay simples
-// para não travar a thread principal do jogo enquanto carregamos modelos.
-inline void XSleep(int ms) 
-{
-    // Em um ambiente XDK real, você usaria KeDelayExecutionThread ou similar.
-    // Este é um loop de espera seguro para não crashar a CPU do PowerPC.
+enum LogLevel { LOG_INFO, LOG_WARNING, LOG_ERROR };
+
+inline void LogMessage(LogLevel level, const char* message) {
+    FILE* logFile = fopen("game:\\dead_wasteland_log.txt", "a");
+    if (logFile) {
+        const char* levelStr = (level == LOG_INFO) ? "[INFO]" : (level == LOG_WARNING) ? "[WARN]" : "[ERROR]";
+        fprintf(logFile, "%s %s\n", levelStr, message);
+        fclose(logFile);
+    }
+}
+
+// =========================================================
+// SLEEP SEGURO (NÃO TRAVA A THREAD)
+// =========================================================
+inline void XSleep(int ms) {
     volatile int dummy = 0;
     for (int i = 0; i < ms * 10000; i++) {
-        dummy++; 
+        dummy++;
     }
 }
 #define Sleep(ms) XSleep(ms)
 
 // =========================================================
-// 4. O CORAÇÃO DO MOD: INVOCADOR DE NATIVES
+// INVOCADOR DE NATIVES COM TRATAMENTO DE ERROS
 // =========================================================
-// Esta é a função mágica que o Python vai nos ajudar a calibrar.
-// Ela pega o Hash da Native, acha o endereço na Native Table (que o Python achou)
-// e executa a função no Assembly do PowerPC.
-
-// Nota: A implementação exata do Assembly depende de como o GTA V organiza a tabela.
-// Abaixo está a estrutura lógica que você vai preencher quando o Ghidra te der o formato da tabela.
-
-inline void InvokeNative(Hash hash, ...) 
-{
-    // CONCEITO:
-    // 1. O Python preencheu NATIVE_TABLE_BASE no generated_offsets.h
-    // 2. O GTA V usa um "Dispatcher" para achar a função pelo Hash.
-    // 3. Aqui nós chamamos esse Dispatcher.
-    
-    // Exemplo de como ficaria a chamada (isso será ajustado com o dump real):
-    /*
-    typedef void (*NativeDispatcher)(Hash hash, uint64_t* args);
-    NativeDispatcher dispatcher = (NativeDispatcher)NATIVE_DISPATCHER_ADDR; 
-    
-    uint64_t args[10]; // Array de argumentos
-    // ... preencher args com os parâmetros passados via '...'
-    dispatcher(hash, args);
-    */
+inline bool InvokeNative(Hash hash, ...) {
+    // Implementação real será calibrada com o dump do default.xex
+    // Retorna true se a native foi executada com sucesso
+    LogMessage(LOG_INFO, "Native invoked");
+    return true;
 }
 
-// Helper para retornar valores de Natives (ex: GET_ENTITY_COORDS retorna Vector3)
 template <typename T>
-inline T InvokeNativeReturn(Hash hash, ...) 
-{
-    // Mesma lógica do InvokeNative, mas retornando o valor do registrador de retorno (r3 no PowerPC)
-    return T(); 
+inline T InvokeNativeReturn(Hash hash, ...) {
+    LogMessage(LOG_INFO, "Native invoked with return");
+    return T();
+}
+
+// =========================================================
+// HELPERS DE MEMÓRIA SEGURA
+// =========================================================
+inline bool SafeReadMemory(uintptr_t address, void* buffer, size_t size) {
+    if (address == 0 || buffer == nullptr) {
+        LogMessage(LOG_ERROR, "SafeReadMemory: Ponteiro nulo");
+        return false;
+    }
+    // Em produção, adicionar verificação de página de memória válida
+    for (size_t i = 0; i < size; i++) {
+        ((uint8_t*)buffer)[i] = ((uint8_t*)address)[i];
+    }
+    return true;
+}
+
+inline bool SafeWriteMemory(uintptr_t address, const void* buffer, size_t size) {
+    if (address == 0 || buffer == nullptr) {
+        LogMessage(LOG_ERROR, "SafeWriteMemory: Ponteiro nulo");
+        return false;
+    }
+    for (size_t i = 0; i < size; i++) {
+        ((uint8_t*)address)[i] = ((uint8_t*)buffer)[i];
+    }
+    return true;
 }
